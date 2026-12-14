@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-      pull-requests: read
+      pull-requests: write
       statuses: write
     steps:
       - name: Authorize run-ci label
@@ -77,6 +77,11 @@ jobs:
 
             async function removeRunCi(reason) {
               core.warning(`${reason}; not approving run-ci.`);
+              const commentBody = [
+                `\`${RUN_CI_LABEL}\` was removed and heavy CI was not approved.`,
+                '',
+                `Reason: ${reason}.`,
+              ].join('\n');
               try {
                 await github.rest.issues.removeLabel({
                   owner,
@@ -86,10 +91,22 @@ jobs:
                 });
                 core.info(`Removed ${RUN_CI_LABEL}: ${reason}.`);
               } catch (error) {
+                if (error.status === 403) {
+                  await core.summary
+                    .addHeading('Aiter Run CI Approval')
+                    .addRaw(`${reason}; failed to remove \`${RUN_CI_LABEL}\` because the workflow token cannot write PR labels.\n`)
+                    .write();
+                }
                 if (error.status !== 404) {
                   throw error;
                 }
               }
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: pr.number,
+                body: commentBody,
+              });
               await core.summary
                 .addHeading('Aiter Run CI Approval')
                 .addRaw(`${reason}; \`${RUN_CI_LABEL}\` was removed.\n`)
